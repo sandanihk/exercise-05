@@ -1,0 +1,537 @@
+---
+title: "exercise-05"
+format: html
+author: Sandani Kottegoda
+date: today
+---
+
+## **CHALLENGE 1:**
+
+
+## Step 1
+Load the “IMDB-movies.csv” dataset as a “tibble” named d.
+
+I start off by loading in the package {tidyverse} to use the `read_csv()` function to load in the movie dataset; col_names is set to TRUE to ensure the first row variable names become headers. I also use `str()` to look at the internal structure of the new tibble "d" and ensure it is a tibble.
+```{r}
+# loading in tidyverse package for read_csv() function
+library(tidyverse)
+
+# loading in dataset
+d <- read_csv(file = "https://raw.githubusercontent.com/difiore/ada-datasets/main/IMDB-movies.csv", col_names = TRUE)
+
+# looking at internal structure of "d"
+str(d)
+```
+
+## Step 2
+Use a one-line statement to filter the dataset to include just movies from 1920 to 1979 and movies that are between 1 and 3 hours long (runtimeMinutes >= 60 and runtimeMinutes <= 180), and add a new column that codes the startYear into a new variable, decade (“20s”, “30s”, …“70s”).
+
+Here, I use the pipe operator to make the one-line statement to filter the dataset. I assign the output to a new variable "s" to not alter the original movie dataset. I use the `filter()` function to filter movies from 1920 to 1979 and within the specified time range. I then added a new column for the variable decade:for this, I found a method to do this on Stack Overflow. I first subtracted 1900 from "startYear" to determine which decade the movie will fit in. I used the integer division operator next to identify the year as part of a specific decade, and then multiplied by 10 to get the entry back to years. It is important to note that this method would not work if there were movies in the 2000s (I would have to adjust to (decade = paste0((startYear %/% 10) * 10 %% 100, "s")). Lastly, I used `paste0()` to paste the decade with an "s" directly, so it would look like (“20s”, “30s”, …“70s”).
+```{r}
+# filtering the dataset
+s <- d |> # assigning filtered dataset to new variable
+  # filtering start year and runtime
+  filter(startYear >= 1920, startYear <= 1979, runtimeMinutes >= 60, runtimeMinutes <= 180) |>
+  mutate(decade = paste0(((startYear - 1900) %/% 10) * 10, "s")) # creating new column for decade
+```
+
+## Step 3
+Use {ggplot2} to plot histograms of the distribution of runtimeMinutes for each decade.
+
+Here, I used {ggplot} to make histograms for the "runtimeMinutes" distributions by decade. I set the binwidth to 10 to make the plots easier to read, and also adjusted the outline and fill color for the same reason. `facet_wrap()` was used to plot the distributions by decade, with ncol set to 3 to make a nice layout if the plots. Lastly, I labeled the axes.
+```{r}
+# using ggplot to make histogram
+p <- ggplot(data = s, aes(x = runtimeMinutes)) + # setting x as runtime
+  geom_histogram(binwidth = 10, fill = "maroon3", color = "black") + # adjusting histogram attributes
+  facet_wrap(~decade, ncol = 3) + # faceting by decade
+  xlab("Movie Runtime (min.)") + # adding axis titles 
+  ylab("Frequency")
+
+p # calling the plot
+```
+
+## Step 4
+Use a one-line statement to calculate the population mean and population standard deviation in runtimeMinutes for each decade and save the results in a new dataframe called results.
+
+To calculate the population mean and standard deviation (SD) for "runtimeMinutes" by decade, I used the pipe operator and stored the results into a new dataframe called "results." I used group_by() to group the observations by decade in order for the calculations. I then used the `summarize()` function to create columns with specied labels and the calculations. For the population SD, I multiplied the sd of the variable "runtimeMinutes" by "sqrt((n()-1)/n()))" to correctly calculate the SD for the population, as the `sd()` function in R is for the sample SD. n() is used as it accounts for and calculates the SD for the separate decades. `na.rm()` is used to ensure there are no missing values to prevent the calculations from happening.
+```{r}
+# calculating pop. mean and sd
+results <- s|> # assigning to new "results" dataframe
+  group_by(decade) |> # grouping by decade
+  summarize(pop_mean_runtime = mean(runtimeMinutes, na.rm = TRUE), # calculating mean
+            pop_sd_runtime = (sd(runtimeMinutes, na.rm = TRUE) * sqrt((n()-1)/n()))) # calculating pop. sd
+
+results # calling new dataframe
+```
+
+## Step 5
+Draw a single sample of 100 movies (without replacement) from each decade and calculate the single sample mean and single sample standard deviation in runtimeMinutes for each decades.
+
+For drawing a single sample, I took a similar approach to the previous step. However, this time, I added the `slice_sample()` to take a sample without replacement (replace = FALSE) and took the SD for each decade using baseR's `sd()` function, which is designed for a sample.
+```{r}
+# drawing a single sample, where n = 100
+sampling_s <- s |> # storing in new dataframe variable
+  group_by(decade) |> # grouping by decade
+  slice_sample(n = 100, replace = FALSE) |> # taking sample without replacement
+  summarize(sample_mean_runtime = mean(runtimeMinutes, na.rm = TRUE), # calculating mean
+            sample_sd_runtime = sd(runtimeMinutes, na.rm = TRUE)) # calculating sample sd
+
+sampling_s # calling new dataframe
+```
+
+## Step 6
+Calculate the standard error for each decade around your estimate of the population mean runtimeMinutes based on the standard deviation and sample size (n=100 movies) of your single sample.
+
+To calculate the standard error (SE) and add it to the sampling_s dataframe, I created a new colume with `mutate()`. To the new column, I took the sample SD of the runtimes and divided it by the square root of n, which was 100, to get the SEs.
+```{r}
+# calculating SE 
+sampling_s <- sampling_s |> # assigning output to previous dataframe
+  mutate(st_error = (sample_sd_runtime/sqrt(100))) # adding a column for SE, considering sample size (n = 100)
+```
+
+## Step 7
+Compare these estimates to the actual population mean runtimeMinutes for each decade and to the expected SE in the population mean for samples of size 100 based on the known population standard deviation.
+
+To compare the estimate to the actual population parameters for each decade and the expected SE, I used the "results" dataframe and performed a left join to join the dataframe with the sampling statistics, "sampling_s"; I joined them by the decade variable. I also used `mutate()` to add a new column with the expected SE, which was done by dividing the population SD by the square root of n = 100. Overall, this allows for each comparisons for our sample estimates relative to the population's true values. If you look at the new, joined dataframe, the estimates are quite close to the population values and expected SE.
+```{r}
+# comparing estimates to the population
+comparing <- results |>
+  left_join(sampling_s, by = "decade") |> # joining results dataframe with sampling dataframe
+  mutate(expected_se = (pop_sd_runtime/sqrt(100))) # determine expected SE
+```
+
+## Step 8
+Generate a sampling distribution of mean runtimeMinutes for each decade by [a] drawing 1000 random samples of 100 movies from each decade (without replacement) and for each sample, [b] calculating the mean runtimeMinutes and the standard deviation in runtimeMinutes for each decade.
+
+To generate a sampling distribution of the mean runtimeMinutes, I defined the number of reps to be 1000. I then began using the pipe operator to sample from "s" using the `do()` function from the {mosaic} package. Inside `slice_sample()`, I defined the function to take samples of size n = 100 without replacement. Lastly, I used `summarize()` to calculate the mean and SDs.
+```{r}
+# loading in more packages
+library(mosaic)
+
+reps <- 1000 # assigning # of random samples to take
+
+# using do(reps) to generate sampling distribution
+sampling_dist <- do(reps) * { # telling R to repeat 1000 times for each decade
+  s |> group_by(decade) |> slice_sample(n = 100, replace = FALSE) |> 
+    summarize(sample_mean_runtime = mean(runtimeMinutes, na.rm = TRUE),
+              sample_sd_runtime = sd(runtimeMinutes, na.rm = TRUE))
+}
+```
+
+## Step 9
+Calculate the mean and the standard deviation of the sampling distribution of sample means for each decade and plot a histogram of the sampling distribution for each decade.
+
+Next, the mean and SD of the sampling distribution of sample means were done by creating a new dataframe and using the pipe operator to pipe from the "sampling_dist" dataframe. I used `group_by()` and `summarize()` to group the statistics by decade and calculate the sample statistics, respectively. Lastly, I used {ggplot} to generate historgams for the sampling distributions by decade. I set the # of bins to 30 to make the plot easily interpreted, and adjusted the colors as well, and, I used `facet_wrap()` again to plot the sampling distributions by each decade.
+```{r}
+# calculating mean and sd of sampling distribution
+sampling_dist_summary <- sampling_dist |> # assigning to new variable
+  group_by(decade) |> # grouping by decade
+  summarize( # calculating mean and sd
+    mean_means = mean(sample_mean_runtime),
+    sd_means = sd(sample_mean_runtime)
+  )
+
+# creating a histogram
+p <- ggplot(sampling_dist, aes(x = sample_mean_runtime)) + # setting up
+  geom_histogram(bins = 30, fill = "maroon3", color = "black") + # adjusting histogram aesthetics
+  facet_wrap(~decade, ncol = 3) + # created histograms by decade
+  xlab("Sample Mean Runtime (min.)") + # adjusting axes titles
+  ylab("Frequency")
+
+p # calling p
+```
+*What shape does it have?* Response: The shape of the histograms are approximately normal, as expected by the Central Limit Theorem. The bell shape curves also suggest that the sampling process was consistent. Additionally, the center of the curves sit at different means, showing that the movie runtimes are different between the decades.
+
+
+# Step 10
+Compare the standard error in runtimeMinutes for samples of size 100 from each decade [1] as estimated from your first sample of 100 movies, [2] as calculated from the known population standard deviations for each decade, and [3] as estimated from the sampling distribution of sample means for each decade.
+
+For the final comparison, I used the pipe operator once again. I used `mutate()` to add a new column for the population SE to the "results" dataframe; for this, I divided the population SD for runtimeMinutes by the square root of n = 100 (since SE is defined as the SD of the sampling distribution). Then, I selected the decade and population SE columns from "results" for the upcoming comparisons. I decided to do a left join to join the sample SD, which was divide by the square root of n to get the estimated value; I selected the necessary columns. Lastly, I joined the "sampling_dist" dataframe to calculate the estimated SE from the sampling distributions.
+```{r}
+# comparing the runtime SEs
+final_comparison <- results |> # using original data frame
+  mutate(pop_se = (pop_sd_runtime/sqrt(100))) |> # adding new column for population SE
+  select(decade, pop_se) |> # selecting columns
+  left_join(sampling_s |> # joining to sampling data frame
+              mutate(sample_se = (sample_sd_runtime/sqrt(100))) |> # calculating sample SE
+              select(decade, sample_se), by = "decade") |> # selecting columns
+  left_join(sampling_dist |> # joining to sampling distribution data frame
+              group_by(decade) |> # grouping by decade
+              summarize(estimated_se = sd(sample_mean_runtime)), by = "decade") # estimated SE relative to pop. SE
+
+final_comparison # calling dataframe
+```
+
+
+## **CHALLENGE #2:**
+
+
+## Step 1
+Using the {tidyverse} read_csv() function, load the “zombies.csv” dataset from this URL as a “tibble” named z.
+
+Again, I am loading in the package {tidyverse} for the `read_csv()` function to load in the new dataset with col_names set to TRUE. `str()` is used to look at the structure of the new object and ensure it is a tibble!
+```{r}
+# loading in required package again
+library(tidyverse)
+
+# creating new tibble
+f <- "https://raw.githubusercontent.com/difiore/ada-datasets/main/zombies.csv" # assigning URL to f1 for next step
+z <- read_csv(file = f, col_names = TRUE) # using read_csv() to read in dataset as a tibble
+
+# looking at the internal structure of z
+str(z)
+```
+
+## Step 2
+Calculate the population mean and standard deviation for each quantitative random variable in the dataset (height, weight, age, number of zombies killed, and years of education).
+
+To calculate the mean of each quantitative variable, I simply used the `mean()` function. For the SD, I used `sd()` and multiplied that by "sqrt((nrow(z)-1)/nrow(z))" to calculate the SD for the population rather than for a sample. `nrow()` is used here since we are looking at the entire, ungrouped population (as opposed to just `n()`).
+```{r}
+# height mean and sd
+mean_height <- mean(z$height, na.rm = TRUE)
+sd_height <- sd(z$height, na.rm = TRUE) * sqrt((nrow(z)-1)/nrow(z)) # population SD
+
+## weight mean and sd
+mean_weight <- mean(z$weight, na.rm = TRUE)
+sd_weight <- sd(z$weight, na.rm = TRUE) * sqrt((nrow(z)-1)/nrow(z))
+
+# age mean and sd
+mean_age <- mean(z$age, na.rm = TRUE)
+sd_age <- sd(z$age, na.rm = TRUE) * sqrt((nrow(z)-1)/nrow(z))
+
+# zombies killed mean and sd
+mean_zombie <- mean(z$zombies_killed, na.rm = TRUE)
+sd_zombie <- sd(z$zombies_killed, na.rm = TRUE) * sqrt((nrow(z)-1)/nrow(z))
+
+# years of education mean and sd
+mean_edyears <- mean(z$years_of_education, na.rm = TRUE)
+sd_edyears <- sd(z$years_of_education, na.rm = TRUE) * sqrt((nrow(z)-1)/nrow(z))
+```
+
+## Step 3
+Use {ggplot} and make boxplots of each of these variables by gender.
+
+To do this, I simply used `geom_boxplot()` inside {ggplot} and put gender on the x axis, with the quantitaive variable on the y axis. I did not add units to height and weight variables in the axes titles, as I was unsure what they were; thus, I left the titles unchanged.
+```{r}
+# height boxplot
+height_boxplot <- ggplot(data = z, aes(x = gender, y = height)) +
+  geom_boxplot()
+
+height_boxplot # calling plot
+
+
+# weight boxplot
+weight_boxplot <- ggplot(data = z, aes(x = gender, y = weight)) +
+  geom_boxplot()
+
+weight_boxplot # calling plot
+
+
+# age boxplot
+age_boxplot <- ggplot(data = z, aes(x = gender, y = age)) +
+  geom_boxplot()
+
+age_boxplot # calling plot
+
+# zombied killed boxplot
+zombie_boxplot <- ggplot(data = z, aes(x = gender, y = zombies_killed)) +
+  geom_boxplot()
+
+zombie_boxplot # calling plot
+
+
+# years of education boxplot
+edyear_boxplot <- ggplot(data = z, aes(x = gender, y = years_of_education)) +
+  geom_boxplot()
+
+edyear_boxplot # calling plot
+```
+
+## Step 4
+Use {ggplot} and make scatterplots of height and weight in relation to age (i.e., use age as the x variable), using different colored points for males versus females.
+
+To make scatterplots for the chosen variables relative to age, I used {ggplot} and `geom_point()`. As directed, I set age to be the x variable, while height and weight were the y variables in their respective plots. Additionally, I used color inside of `aes()` to color the points by the gender.
+```{r}
+# height scatterplot
+height_scatter <- ggplot(data = z, aes(x = age, y = height, color = gender)) + # coloring by gender
+  geom_point() # for scatter plot
+
+height_scatter # calling plot
+
+
+# weight scatterplot
+weight_scatter <- ggplot(data = z, aes(x = age, y = weight, color = gender)) +
+  geom_point()
+
+weight_scatter # calling plot
+
+```
+*Do these variables seem to be related? In what way?* Response: I think height and age are related, as it seems like the older they are, the taller they are, which is supported by the strong positive trend. Additionally, as both genders follow that same trend, the males are overall taller than the females. 
+
+For weight, there seems to be a very slight positive trend, where as they get older, the more they weight; however, it is not as pronounced compared to height vs. age. There is also a less pronounced difference between the males and females, though, the males seem to be very slightly heavier than the females, as the majority of the observations overlap.
+
+## Step 5
+Using histograms and Q-Q plots, check whether each of the quantitative variables seem to be drawn from a normal distribution. 
+
+To determine whether the quantitative variables are drawn from a normal distribution and which are not, I generated histograms and Q-Q plots using `histogram()` and `qqnorm()` and `qqline()`, where `qqnorm()` compares the values of the zombie data with a "normal" dataset at the same quantile and qqline()` draws a (red) line through the first and third quartiles of the data.
+```{r}
+# height histogram
+histogram(z$height, xlab = "height")
+
+# height Q-Q plot
+qqnorm(z$height, xlab = "height") # Q-Q plot
+qqline(z$height, col = "red") # adds line
+
+
+# weight histogram
+histogram(z$weight, xlab = "weight")
+
+# weight Q-Q plot
+qqnorm(z$weight, xlab = "weight")
+qqline(z$weight, col = "red")
+
+
+# age histogram
+histogram(z$age, xlab = "age")
+
+# age Q-Q plot
+qqnorm(z$age, xlab = "age")
+qqline(z$age, col = "red")
+
+
+# zombies killed histogram
+histogram(z$zombies_killed, xlab = "zombies killed")
+
+# zombies killed Q-Q plot
+qqnorm(z$zombies_killed, xlab = "zombies killed")
+qqline(z$zombies_killed, col = "red")
+
+
+# years of education histogram
+histogram(z$years_of_education, xlab = "years of education")
+
+# years of education Q-Q plot
+qqnorm(z$years_of_education, xlab = "years of education")
+qqline(z$years_of_education, col = "red")
+```
+*Which seem to be drawn from a normal distribution and which do not?* Response: The height, weight, and age variable seem to have been drawn from a normal distribution, as there is a clear bell curve and the Q-Q plots are linear. The zombies killed and years of education variable were not drawn from normal distributions, as there are no clear bell curves (slight skew or missing bars) and the Q-Q plots are staggered, stair-case pattern. This may be because these variable require discrete numbers rather than continuous. Thus, they were likely drawn from a distribution for discrete counts (binomial?).
+
+## Step 6
+Sample ONE subset of 50 zombie apocalypse survivors (without replacement) from this population and calculate the mean and sample standard deviation for each variable. Also estimate the standard error for each variable based on this one sample and use that to construct a theoretical 95% confidence interval for each mean. You can use either the standard normal or a Student’s t distribution to derive the critical values needed to calculate the lower and upper limits of the CI.
+
+To take one sample of 50 zombie apocalypse survivors, I first took the sample (without replacement) using `slice_sample()` and assigned it to "s." Then, I was able to calculate the mean, SD, SE, and construct a confidence interval (CI). For this, I used the standard normal distribution critical values to calculate the upper and lower limits.
+```{r}
+# taking one sample
+s <- slice_sample(z, n = 50, replace = FALSE)
+
+# height sample
+mean_height_sample <- mean(s$height) # calculating mean
+sd_height_sample <- sd(s$height) # calculating SD
+se_height <- sd_height_sample/sqrt(50) # estimating SE by dividing SD of sample by sqrt(n)
+# calculating CI limits using standard normal distribution critical values
+ci_height <- mean_height_sample + c(-1, 1) * qnorm(0.975) * se_height 
+
+# weight sample
+mean_weight_sample <- mean(s$weight)
+sd_weight_sample <- sd(s$weight)
+se_weight <- sd_weight_sample/sqrt(50)
+ci_weight <- mean_weight_sample + c(-1, 1) * qnorm(0.975) * se_weight
+
+# age sample
+mean_age_sample <- mean(s$age)
+sd_age_sample <- sd(s$age)
+se_age <- sd_age_sample/sqrt(50)
+ci_age <- mean_age_sample + c(-1, 1) * qnorm(0.975) * se_age
+
+# zombies killed sample
+mean_zombie_sample <- mean(s$zombies_killed)
+sd_zombie_sample <- sd(s$zombies_killed)
+se_zombie <- sd_zombie_sample/sqrt(50)
+ci_zombie <- mean_zombie_sample + c(-1, 1) * qnorm(0.975) * se_zombie
+
+# years of education
+mean_edyears_sample <- mean(s$years_of_education)
+sd_edyears_sample <- sd(s$years_of_education)
+se_edyears <- sd_edyears_sample/sqrt(50)
+ci_edyears <- mean_edyears_sample + c(-1, 1) * qnorm(0.975) * se_edyears
+```
+
+## Step 7
+Then draw another 199 random samples of 50 zombie apocalypse survivors out of the population and calculate the mean for each of the these samples. 
+
+To draw another 199 random samples of size 50, I decided to use do(reps). I first loaded in the required package just in case and assigned reps to be 199. I assigned the output of the samples' means out of the population to a new variable "other_samples." This time, `slice_sample()` was placed inside of the pipe operator and `summarize()` was used to generate the means in the new dataframe. To combine the previous sample with the other 199 samples, I generated a tibble with the mean data from the first sample. I then combined this tibble uing `bind_rows()` and assigned this to a new variable called "sampling_dist." Lastly, I added another block of code to calculate and ultimately summarize the statistics of the sampling distribution using the pipe operator and `summarize()`. This will give a clear summary means and SDs for each variable in the sampling distribution. Additionally, I combined the SEs from the first sample with the SDs from the sampling distribution from the 200 sample means to answer the second question!
+```{r}
+# loading in needed package
+library(mosaic)
+
+reps <- 199 # number of times
+
+# taking 199 more random samples
+other_samples <- do(reps) * { # repeating 199 times
+  z |>
+    slice_sample(n = 50, replace = FALSE) |> # taking samples of n = 50
+    summarize(avg_height_sample = mean(height),
+              avg_weight_sample = mean(weight),
+              avg_age_sample = mean(age),
+              avg_zombie_sample = mean(zombies_killed),
+              avg_edyears_sample = mean(years_of_education))
+}
+
+
+# combining with results from first sample
+first_sample <- tibble( # creating a tibble with the appropriate data
+  avg_height_sample = mean_height_sample,
+  avg_weight_sample = mean_weight_sample,
+  avg_age_sample = mean_age_sample,
+  avg_zombie_sample = mean_zombie_sample,
+  avg_edyears_sample = mean_edyears_sample)
+
+# combining data into the final sampling distribution
+sampling_dist <- bind_rows(first_sample, other_samples)
+
+
+# to answer questions
+# calculating the means and SDs of the 200-sample distribution
+sampling_dist_summary <- sampling_dist |> # assigning summary to new variable
+  summarize(
+    # mean of means
+    mean_height = mean(avg_height_sample),
+    mean_weight = mean(avg_weight_sample),
+    mean_age = mean(avg_age_sample),
+    mean_zombie = mean(avg_zombie_sample),
+    mean_edyears = mean(avg_edyears_sample),
+    # SE
+    sd_height = sd(avg_height_sample),
+    sd_weight = sd(avg_weight_sample),
+    sd_age = sd(avg_age_sample),
+    sd_zombie = sd(avg_zombie_sample),
+    sd_edyears = sd(avg_edyears_sample))
+
+sampling_dist_summary # calling dataframe
+
+
+
+# creating a comparison table for the SEs
+se_comparison <- tibble(
+  variable = c("height", "weight", "age", "zombies killed", "years of education"),
+  # SEs calculated from first sample
+  first_sample_se = c(se_height, se_weight, se_age, se_zombie, se_edyears),
+  # SDs of 200 sample means
+  sampling_dist_SD = c(sampling_dist_summary$sd_height, 
+                       sampling_dist_summary$sd_weight, 
+                       sampling_dist_summary$sd_age, 
+                       sampling_dist_summary$sd_zombie, 
+                       sampling_dist_summary$sd_edyears))
+
+se_comparison # calling dataframe
+```
+*What are the means and standard deviations of the sampling distribution for each variable? How do the standard deviations of the sampling distribution for each variable compare to the standard errors estimated from your first sample of size 50?* Response: The means and SDs of the sampling distribution for each variable are listed in the tibble "sampling_dist_summary". Additionally, the SE of the first sample and the SDs of the sampling distributions are within the tibble "se_comparison." The SE estimated from the first sample (n = 50) is pretty similar to the sampling distribution SDs. These similarities show that the SE can effectively predict the variability in the sampling distribution, even for non-normal distributions (zombies killed and years of education), consistent with the Central Limit Theorem.
+
+## Step 8
+Plot the sampling distributions for each variable mean.
+
+To plot the sampling distributions for each variable, I used histograms. I edited the histograms by adding color and x axis titles.
+```{r}
+# generating sampling distributions for each variable
+
+# height sampling distribution
+histogram(sampling_dist$avg_height_sample, col = "maroon3", xlab = "mean height") # editing histogram
+
+# weight sampling distribution
+histogram(sampling_dist$avg_weight_sample, col = "maroon3", xlab = "mean weight")
+
+# age sampling distribution
+histogram(sampling_dist$avg_age_sample, col = "maroon3", xlab = "mean age")
+
+# zombies killed sampling distribution
+histogram(sampling_dist$avg_zombie_sample, col = "maroon3", xlab = "mean zombies killed")
+
+# years of education sampling distribution
+histogram(sampling_dist$avg_edyears_sample, col = "maroon3", xlab = "mean years of education")
+```
+*What do they look like? Are they normally distributed? What about for those variables that you concluded were not originally drawn from a normal distribution?* Response: The sampling distributions for height, weight, and age are approximately normal, following a bell-shaped curve for the most part. For zombies killed and years of education, the distributions are much more symmetric than the original data. Ultimately, while not perfectly smooth, these distributions are approaching normality, as predicted by the Central Limit Theorem, further supporting that the means of the 50 observations are more stable estimates than the individual observations.
+
+## Step 9
+Construct a 95% confidence interval for each mean directly from the sampling distribution of sample means using the central 95% that distribution (i.e., by setting the lower and upper CI bounds to 2.5% and 97.5% of the way through that distribution).
+
+To construct a 95% CI for each mean from the sampling distributions, I used `quantile()` with the means of the quantitative variables and probability values (as the lower and upper CI bounds) as arguments in the function. To compare the CIs esimates between the first sample and with all 200 samples, I generated another tibble and defined the upper and lower bounds using single brackets to extract at certain indeces within the CIs.
+```{r}
+# constructing 95% CIs from the sampling distributions
+
+# height CI
+ci_height_sd <- quantile(sampling_dist$avg_height_sample, probs = c(0.025, 0.975))
+ci_height_sd # calling CI
+
+# weight CI
+ci_weight_sd <- quantile(sampling_dist$avg_weight_sample, probs = c(0.025, 0.975))
+ci_weight_sd
+
+# age CI
+ci_age_sd <- quantile(sampling_dist$avg_age_sample, probs = c(0.025, 0.975))
+ci_age_sd
+
+# zombies killed CI
+ci_zombie_sd <- quantile(sampling_dist$avg_zombie_sample, probs = c(0.025, 0.975))
+ci_zombie_sd
+
+# years of education CI
+ci_edyears_sd <- quantile(sampling_dist$avg_edyears_sample, probs = c(0.025, 0.975))
+ci_edyears_sd
+
+
+# creating a tibble to compare 95% CI estimates
+ci_comparison <- tibble(
+  variable = c("height", "weight", "age", "zombies killed", "years of education"), # quantitative variables
+  # defining lower bounds
+  one_sample_lower = c(ci_height[1], ci_weight[1], ci_age[1], ci_zombie[1], ci_edyears[1]), # first sample
+  all_samples_lower = c(ci_height_sd[1], ci_weight_sd[1], ci_age_sd[1], ci_zombie_sd[1], ci_edyears_sd[1]), # 200 samples
+  #defining upper bounds
+  one_sample_upper = c(ci_height[2], ci_weight[2], ci_age[2], ci_zombie[2], ci_edyears[2]),
+  all_samples_upper = c(ci_height_sd[2], ci_weight_sd[2], ci_age_sd[2], ci_zombie_sd[2], ci_edyears_sd[2]))
+
+ci_comparison # calling tibble
+```
+*How do the various 95% CIs you estimated compare to one another (i.e., the CI based on one sample and the corresponding sample standard deviation versus the CI based on simulation where you created a sampling distribution across 200 samples)?* Response: Based on the "ci_comparison" tibble, which compares the 95% CI estimates from the first sample and all 200 samples, you can see that the estimates from the first sample are similar to the 200-sample drawing, particularly for the normally distributed variables (height, weight, and age). For the number of zombies killed and years of education, the CI estimates are slightly shifted and less similar. I think this is because the `quantile()` function accounts for non-normal distributions.
+
+## Step 10
+Finally, use bootstrapping to generate a 95% confidence interval for each variable mean by resampling 1000 samples, with replacement, from your original sample (i.e., by setting the lower and upper CI bounds to 2.5% and 97.5% of the way through the sampling distribution generated by bootstrapping).
+
+To use bootstrapping to generate a 95% CI for each variable by resampling with replacement, I set n_boot to 1000 and n to be the number of rows of the original sample, s (n should be equal to the size of the sample). For each variable, I use the `do()` function to repeat the process 1000 times, where each variable is sampled n times and the mean is calculated, and these values can be resampled (i.e., with replacement). Lastly, I generated the 95% CI using the `quantile()` function again. To see how these 95% CIs compared to those from Step 9, I built on the tibble by adding the CI values from the bootstrapping. 
+```{r}
+n_boot <- 1000
+n <- nrow(s) # each bootstrap sample size will be the same length as
+
+
+boot_height <- do(n_boot) * mean(sample(s$height, n, replace = TRUE))
+# Calculate the 95% CI using the quantile method
+ci_height_boot <- quantile(boot_height$mean, probs = c(0.025, 0.975))
+
+boot_weight <- do(n_boot) * mean(sample(s$weight, n, replace = TRUE))
+ci_weight_boot <- quantile(boot_weight$mean, probs = c(0.025, 0.975))
+
+boot_age <- do(n_boot) * mean(sample(s$age, n, replace = TRUE))
+ci_age_boot <- quantile(boot_age$mean, probs = c(0.025, 0.975))
+
+boot_zombie <- do(n_boot) * mean(sample(s$zombies_killed, n, replace = TRUE))
+ci_zombie_boot <- quantile(boot_zombie$mean, probs = c(0.025, 0.975))
+
+boot_edyears <- do(n_boot) * mean(sample(s$years_of_education, n, replace = TRUE))
+ci_edyears_boot <- quantile(boot_edyears$mean, probs = c(0.025, 0.975))
+
+
+# final comparison of CIs
+ci_comparison_final <- tibble(
+  variable = c("height", "weight", "age", "zombies killed", "years of education"),
+  # one sample CI values
+  one_sample_lower = c(ci_height[1], ci_weight[1], ci_age[1], ci_zombie[1], ci_edyears[1]),
+  one_sample_upper = c(ci_height[2], ci_weight[2], ci_age[2], ci_zombie[2], ci_edyears[2]),
+  # 200-sample CI values
+  all_samples_lower = c(ci_height_sd[1], ci_weight_sd[1], ci_age_sd[1], ci_zombie_sd[1], ci_edyears_sd[1]),
+  all_samples_upper = c(ci_height_sd[2], ci_weight_sd[2], ci_age_sd[2], ci_zombie_sd[2], ci_edyears_sd[2]),
+  # bootstrapping from one sample values
+  boot_lower = c(ci_height_boot[1], ci_weight_boot[1], ci_age_boot[1], ci_zombie_boot[1], ci_edyears_boot[1]),
+  boot_upper = c(ci_height_boot[2], ci_weight_boot[2], ci_age_boot[2], ci_zombie_boot[2], ci_edyears_boot[2]))
+
+ci_comparison_final # calling tibble
+```
+*How does this compare to the CIs generated in Step 9?* Response: From the 95% CI estimates that were calculated, it seems like the bootstrap CIs were closer to the one-sample CIs rather than the sampling distribution. This is expected because they are derived from the same original sample and should centered around the same sample mean, while the 200-sample drawing is centered closer to the population mean. This suggests that bootstrapping helps determine the SE without needing to see the population data.
